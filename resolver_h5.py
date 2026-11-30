@@ -1,13 +1,12 @@
 """Práctica H5. Ejecutar: python resolver_h5.py
-Dependencias: numpy, scipy, matplotlib. Se escriben resultados_h5/ junto al programa.
+Dependencias: numpy, scipy, matplotlib. El menú permite elegir uno de seis bloques.
+Las gráficas se abren en pantalla y las tablas CSV se escriben en resultados_h5/.
 """
 from dataclasses import dataclass
 from pathlib import Path
 from math import ceil, pi
 import csv
 
-import matplotlib
-matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 from scipy.linalg import solve_banded
@@ -114,6 +113,22 @@ MALLAS = {24: [4], 25: [10, 20, 50], 26: [4], 27: [10, 20, 50],
           30: [4], 31: [20, 50], 34: [4], 35: [30], 39: [4], 40: [10, 20, 50],
           41: [5], 42: [10, 20], 43: [4], 44: [10, 20]}
 
+BLOQUES = {
+    "1": ("Calor con extremos a cero", (24, 25, 26, 27)),
+    "2": ("Calor con fuente constante", (30, 31)),
+    "3": ("Calor con extremos aislados", (34, 35)),
+    "4": ("Cuerda con velocidad inicial cero", (39, 40)),
+    "5": ("Cuerda con fuerza externa", (41, 42)),
+    "6": ("Cuerda con velocidad inicial distinta de cero", (43, 44)),
+}
+
+TIEMPOS_PERFILES = {
+    24: (.4, 1.), 25: (None, 1.), 26: (.4, 1.), 27: (None, 1.),
+    30: (.04, .1), 31: (None, .1), 34: (.1, .2), 35: (None, .2),
+    39: (.25, .75), 40: (.5, 1.), 41: (.4, 1.), 42: (.5, 1.),
+    43: (.25, .75), 44: (.25, .75),
+}
+
 
 def guardar_tabla(z, carpeta):
     n = len(z.x)-1
@@ -124,15 +139,12 @@ def guardar_tabla(z, carpeta):
             escritor.writerows(zip(np.repeat(t, n+1), z.x, z.u[j], z.exacta[j], z.error[j]))
 
 
-def perfiles(e, resultados, carpeta):
-    tiempos = {24: [.4, 1.], 25: [None, 1.], 27: [None, 1.], 34: [.1, .2],
-               35: [None, .2], 40: [.5, 1.], 42: [.5, 1.], 44: [.25, .75]}
-    if e not in tiempos:
-        return
-    tiempos_e = tiempos[e]
+def perfiles(e, resultados):
     fig, ejes = plt.subplots(1, 2, figsize=(9.1, 3.1), constrained_layout=True)
+    fig.canvas.manager.set_window_title(f"Ejercicio {e}")
+    fig.suptitle(f"Ejercicio {e} · Solución numérica y exacta")
     colores = ["#006b78", "#bc521e", "#534792"]
-    for ax, tiempo in zip(ejes, tiempos_e):
+    for ax, tiempo in zip(ejes, TIEMPOS_PERFILES[e]):
         if tiempo is None:
             # Comparar también la evolución entre el inicio y el final.
             punto = 0. if e == 35 else .5
@@ -159,12 +171,12 @@ def perfiles(e, resultados, carpeta):
         ax.set(xlabel="Posición x", ylabel="u(x, t)", title=f"t = {tiempo:g}")
         ax.grid(alpha=.22)
         ax.legend(fontsize=8, frameon=False)
-    fig.savefig(carpeta / f"perfil_{e}.png", dpi=190)
-    plt.close(fig)
 
 
-def grafica_espacio_tiempo(resultados, carpeta):
+def grafica_espacio_tiempo(resultados):
     fig, ejes = plt.subplots(2, 3, figsize=(9.1, 4.9), constrained_layout=True)
+    fig.canvas.manager.set_window_title("Ejercicio 44 · Espacio y tiempo")
+    fig.suptitle("Ejercicio 44 · Evolución en espacio y tiempo")
     for fila, z in enumerate(resultados):
         for ax, datos, titulo in zip(ejes[fila], [z.u, z.exacta, z.error],
                                      ["Numérica", "Exacta", "Error absoluto"]):
@@ -175,25 +187,52 @@ def grafica_espacio_tiempo(resultados, carpeta):
             ax.set(title=f"{titulo} · N = {len(z.x)-1}", xlabel="Posición x", ylabel="Tiempo t",
                    xlim=(0, 1), ylim=(0, 1))
             fig.colorbar(imagen, ax=ax, shrink=.8)
-    fig.savefig(carpeta / "espacio_tiempo_44.png", dpi=190)
-    plt.close(fig)
 
 
-def main():
-    carpeta = Path(__file__).resolve().parent / "resultados_h5"
+def ejecutar_bloque(opcion, carpeta):
+    titulo, ejercicios = BLOQUES[opcion]
     carpeta.mkdir(exist_ok=True)
-    with (carpeta / "resumen.csv").open("w", newline="", encoding="utf-8") as f:
+    resumen_path = carpeta / f"resumen_bloque_{opcion}.csv"
+    with resumen_path.open("w", newline="", encoding="utf-8") as f:
         resumen = csv.writer(f)
         resumen.writerow(["ejercicio", "N", "M", "h", "k", "error_max_final", "error_max_global"])
-        for e, mallas in MALLAS.items():
+        for e in ejercicios:
+            mallas = MALLAS[e]
             resultados = [resolver(e, n) for n in mallas]
             for n, z in zip(mallas, resultados):
                 guardar_tabla(z, carpeta)
                 resumen.writerow([e, n, len(z.t)-1, z.x[1], z.t[1], z.error[-1].max(), z.error.max()])
-            perfiles(e, resultados, carpeta)
+            perfiles(e, resultados)
             if e == 44:
-                grafica_espacio_tiempo(resultados, carpeta)
-    print(f"Tablas y gráficas en {carpeta}")
+                grafica_espacio_tiempo(resultados)
+    print(f"Bloque {opcion} · {titulo}")
+    print(f"Tablas y resumen en {carpeta}")
+    print("Cierra las ventanas de las gráficas para volver al menú.")
+    try:
+        plt.show(block=True)
+    finally:
+        plt.close("all")
+
+
+def main():
+    carpeta = Path(__file__).resolve().parent / "resultados_h5"
+    while True:
+        print("\nPráctica H5 de Métodos Numéricos")
+        for numero, (titulo, ejercicios) in BLOQUES.items():
+            lista = ", ".join(map(str, ejercicios))
+            print(f"{numero}. {titulo} (ejercicios {lista})")
+        print("0. Salir")
+        try:
+            opcion = input("Escoge un bloque: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return
+        if opcion == "0":
+            return
+        if opcion not in BLOQUES:
+            print("Opción inválida. Elige un número del 0 al 6.")
+            continue
+        ejecutar_bloque(opcion, carpeta)
 
 
 if __name__ == "__main__":
